@@ -1,6 +1,7 @@
 """신호 시점, 다음 봉 시가 체결 대리값, 현금·비용 제약 검사."""
 
 import unittest
+from dataclasses import replace
 
 from automated_trading.backtest.engine import ExecutionConfig, TradeSignal, simulate_long_only
 from automated_trading.data.market_data import MarketBar
@@ -119,10 +120,23 @@ class BacktestTests(unittest.TestCase):
         self.assertGreaterEqual(result["final_settled_cash"], 0)
         self.assertEqual(result["open_positions"], [])
 
-    def test_data_price_basis_mix_is_rejected(self):
-        adjusted = MarketBar(**{**self.bars[0].__dict__, "price_basis": "ADJUSTED"})
+    def test_합성_분할_전후의_가격_기준과_정수주_체결(self):
+        # 2대1 분할 전 마지막 시가는 100, 분할 후 첫 시가는 50인 합성 자료입니다.
+        before = bar("2025-01-02T20:59:00Z", 100, 100)
+        after = bar("2025-01-03T14:30:00Z", 50, 50)
+        adjusted_before = replace(before, open=50, high=50.5, low=49.5, close=50, price_basis="ADJUSTED")
+        signals = [TradeSignal("합성매수", "AAPL", before.timestamp_utc, before.timestamp_utc, "BUY")]
+        settings = config(initial_cash=150, position_weight=1, commission_per_side_rate=0, slippage_per_side_rate=0)
+
         with self.assertRaisesRegex(ValueError, "B1_PRICE_BASIS_MIXED"):
-            simulate_long_only([self.bars[0], adjusted], [], config())
+            simulate_long_only([adjusted_before, after], signals, settings)
+        with self.assertRaisesRegex(ValueError, "B1_EXECUTION_REQUIRES_RAW"):
+            simulate_long_only([adjusted_before, replace(after, price_basis="ADJUSTED")], signals, settings)
+
+        result = simulate_long_only([before, after], signals, settings)
+        self.assertEqual(result["fills"][0]["price"], 50)
+        self.assertEqual(result["fills"][0]["quantity"], 3)
+        self.assertEqual(result["ending_equity"], 150)
 
 
 if __name__ == "__main__":

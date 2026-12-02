@@ -90,6 +90,29 @@ class DataCatalogTests(unittest.TestCase):
             self.register()
         self.assertFalse((self.root / "data" / "manifest.json").exists())
 
+    def test_분할_전후_가격이_같아도_기준을_혼용한_CSV는_등록할_수_없다(self):
+        with self.csv_path.open(encoding="utf-8") as source:
+            row = next(csv.DictReader(source))
+        # 2대1 분할을 소급한 전일 수정주가와 다음 날 원주가는 모두 50입니다.
+        before = dict(row, open=50, high=50, low=50, close=50, price_basis="ADJUSTED")
+        after = dict(before, timestamp_utc="2025-01-03T14:30:00Z", available_at_utc="2025-01-03T14:30:00Z")
+        with self.csv_path.open("w", encoding="utf-8", newline="") as output:
+            writer = csv.DictWriter(output, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows([before, after])
+        entry = self.register()
+        self.assertEqual(entry["price_basis"], "ADJUSTED")
+        manifest = self.root / "data" / "manifest.json"
+        previous = manifest.read_bytes()
+        self.csv_path = self.csv_path.with_name("mixed.csv")
+        with self.csv_path.open("w", encoding="utf-8", newline="") as output:
+            writer = csv.DictWriter(output, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows([before, dict(after, price_basis="RAW")])
+        with self.assertRaisesRegex(DatasetRegistrationError, "B1_PRICE_BASIS_MIXED"):
+            self.register(dataset_id="split-mixed")
+        self.assertEqual(manifest.read_bytes(), previous)
+
 
 if __name__ == "__main__":
     unittest.main()

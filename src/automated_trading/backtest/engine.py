@@ -86,6 +86,9 @@ def simulate_long_only(bars: Iterable[MarketBar], signals: Iterable[TradeSignal]
     issues = validate_bars(normalized_bars)
     if issues:
         raise ValueError("가격 데이터 무결성 오류: " + "; ".join(issue["code"] for issue in issues))
+    # validate_bars를 통과한 데이터 집합의 가격 기준은 하나입니다.
+    if normalized_bars[0].price_basis != "RAW":
+        raise ValueError("B1_EXECUTION_REQUIRES_RAW: 정수 주식 체결에는 당시 원주가(RAW)가 필요합니다.")
     currencies = {bar.currency for bar in normalized_bars}
     if currencies != {config.currency.upper()}:
         raise ValueError("모든 가격 통화가 평가 통화와 일치해야 합니다. FX 변환은 아직 지원하지 않습니다.")
@@ -255,6 +258,7 @@ def simulate_long_only(bars: Iterable[MarketBar], signals: Iterable[TradeSignal]
         "P10": None,
         "limitations_ko": [
             "다음 봉 시가는 체결가 대리값이며 체결을 보장하지 않습니다.",
+            "보유 중 분할·배당·합병에 따른 수량과 현금 조정은 지원하지 않습니다.",
             "호가 대기열, 세금, 환전, 부분 체결, 거래 정지, 주문 거절 및 시장 충격은 모델링하지 않습니다.",
             "시점별 환율 변환과 다중 통화 포트폴리오는 아직 지원하지 않습니다.",
             "미결제 매도대금 재사용은 기본 차단합니다. 재사용을 켜면 별도 체결 가정이며 결제 규칙 검증을 대체하지 않습니다.",
