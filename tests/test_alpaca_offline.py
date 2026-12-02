@@ -18,7 +18,8 @@ class OfflineProviderTests(unittest.TestCase):
 
     def download(self):
         return api.download_alpaca_iex_dataset(self.root, symbols=["TEST"], timeframe="1Min", start="2025-07-03",
-                                              end="2025-07-04", dataset_id="mock-session", api_key="fixture", api_secret="fixture")
+                                              end="2025-07-04", dataset_id="mock-session", partition="development",
+                                              api_key="fixture", api_secret="fixture")
 
     def page(self, stamps, token=None):
         return {"bars":{"TEST":[{"t":t,"o":10,"h":11,"l":9,"c":10,"v":30} for t in stamps]},"next_page_token":token}
@@ -30,6 +31,7 @@ class OfflineProviderTests(unittest.TestCase):
             entry = self.download()
         self.assertEqual(request.call_count,3)
         self.assertEqual(entry["row_count"],2)
+        self.assertEqual(entry["metadata"]["partition"], "development")
         with (self.root / entry["data_path"]).open(encoding="utf-8") as stream:
             rows = list(csv.DictReader(stream))
         self.assertEqual(rows[-1]["available_at_utc"],"2025-07-03T17:15:00.000000Z")

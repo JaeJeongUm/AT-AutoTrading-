@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping
 
 from .market_data import MarketBar
+from .bar_cache import BarCache
 from .models import utc_timestamp
 
 
@@ -65,8 +66,8 @@ def _read_bars(path: Path) -> Iterator[MarketBar]:
         raise DatasetRegistrationError("CSV는 UTF-8 인코딩이어야 합니다.") from error
 
 
-def load_registered_bars(root: Path, dataset_id: str):
-    """라이선스가 확인된 등록 자료만 읽고 읽기 전후 원본 해시를 검사합니다."""
+def load_registered_bars(root: Path, dataset_id: str, *, storage="sqlite"):
+    """개발 자료 등록부와 원본을 확인한 다음 선택한 저장소에서 읽습니다."""
     manifest = json.loads((root / "data/manifest.json").read_text(encoding="utf-8"))
     entries = [row for row in manifest["datasets"] if row["dataset_id"] == dataset_id]
     if len(entries) != 1 or entries[0]["status"] != "READY" or entries[0]["license_status"] != "CONFIRMED":
@@ -80,10 +81,24 @@ def load_registered_bars(root: Path, dataset_id: str):
     path = (root / entry["data_path"]).resolve()
     if not path.is_relative_to((root / "data/raw").resolve()) or _sha256(path) != entry["sha256"]:
         raise DatasetRegistrationError("등록 경로 또는 원본 해시가 일치하지 않습니다.")
-    bars = list(_read_bars(path))
-    if _sha256(path) != entry["sha256"]:
-        raise DatasetRegistrationError("실행 입력을 읽는 동안 원본이 변경되었습니다.")
-    return bars, entry["sha256"]
+    def verified_rows():
+        yield from _read_bars(path)
+        if _sha256(path) != entry["sha256"]:
+            raise DatasetRegistrationError("실행 입력을 읽는 동안 원본이 변경되었습니다.")
+
+    if storage == "csv":
+        return list(verified_rows()), entry["sha256"]
+    if storage != "sqlite":
+        raise ValueError("시세 저장소는 sqlite 또는 csv여야 합니다.")
+    try:
+        cache_path = root / "data/cache/market-bars.sqlite3"
+        if not cache_path.resolve().is_relative_to(root.resolve()):
+            raise ValueError("조회 DB 위치가 프로젝트 밖에 있습니다.")
+        cache = BarCache(cache_path)
+        cache.populate(entry["sha256"], entry["row_count"], verified_rows())
+        return cache.load(entry["sha256"]), entry["sha256"]
+    except (ValueError, sqlite3.Error) as error:
+        raise DatasetRegistrationError(str(error)) from error
 
 
 def register_local_csv_dataset(

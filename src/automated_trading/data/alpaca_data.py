@@ -214,6 +214,7 @@ def download_alpaca_iex_dataset(
     start: str,
     end: str,
     dataset_id: str,
+    partition: str | None = None,
     api_key: str | None = None,
     api_secret: str | None = None,
     timeout: float = 30.0,
@@ -225,6 +226,8 @@ def download_alpaca_iex_dataset(
     """
     root = Path(project_root).resolve()
     normalized_symbols = _normalize_symbols(symbols)
+    if partition not in {None, "development", "model_selection", "locked"}:
+        raise AlpacaDataError("지원하지 않는 연구 자료 구간입니다.")
     if timeframe not in TIMEFRAMES:
         raise AlpacaDataError("지원 주기는 1Min, 5Min, 15Min, 30Min, 1Hour, 1Day입니다.")
     api_start, start_point = _api_bound(start, end=False)
@@ -361,6 +364,7 @@ def download_alpaca_iex_dataset(
             metadata={
                 "feed": "iex",
                 "plan": "Basic",
+                **({"partition": partition} if partition is not None else {}),
                 "session": "US regular session",
                 "timeframe": timeframe,
                 "requested_symbols": normalized_symbols,

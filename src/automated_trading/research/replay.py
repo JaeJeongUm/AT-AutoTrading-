@@ -15,7 +15,7 @@ from ..data.models import utc_timestamp
 from ..governance.research_risk import ResearchRiskLimits
 
 
-def replay(root: Path, scenario_path=None, dataset_id=None, *, synthetic=False, scenario_bytes=None):
+def replay(root: Path, scenario_path=None, dataset_id=None, *, synthetic=False, scenario_bytes=None, storage="sqlite"):
     example = scenario_path is None or synthetic
     if example != (dataset_id is None):
         raise ValueError("등록 자료 실행에는 시나리오 파일과 데이터 ID를 함께 지정하세요.")
@@ -27,7 +27,7 @@ def replay(root: Path, scenario_path=None, dataset_id=None, *, synthetic=False, 
         bars = list(_read_bars(csv_path))
         dataset_id = "synthetic-accounting"
     else:
-        bars, digest = load_registered_bars(root, dataset_id)
+        bars, digest = load_registered_bars(root, dataset_id, storage=storage)
     raw = Path(scenario_path).read_bytes() if scenario_bytes is None else scenario_bytes
     scenario = json.loads(raw)
     allowed = {"partition", "candidate_id", "execution", "sessions", "memberships", "signals",

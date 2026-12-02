@@ -84,7 +84,7 @@ tests/                       # 기능 경계별 자동 검사
 ## 데이터 흐름
 
 1. 외부/사용자 자료를 `data/raw/`에 보존하고 출처·이용조건·범위·SHA-256을 `data/manifest.json`에 등록합니다.
-2. `data/`가 형식·시점 무결성을 확인하고 검증된 파생물은 원본과 재현 가능한 변환 정보를 연결합니다.
+2. `data/`가 형식·시점 무결성을 확인합니다. 등록 개발 자료는 재생 시 원본 해시를 확인하고 `data/cache/market-bars.sqlite3`에 적재·조회합니다.
 3. `backtest/`는 명시적으로 전달된 신호와 비용 가정으로 연구 시뮬레이션만 실행합니다.
 4. 실행별 결과는 `reports/generated/`에 별도 ID와 해시로 저장하고, `research/`는 학습 이벤트·일지·재개 상태를 기록합니다.
 5. `interfaces/dashboard.py`가 해시 및 대사를 통과한 저장 실행을 `dashboard/runs.html`에 제공합니다. `examples/offline/`은 합성 입력이며 로컬 연구 명령은 `research/replay.py`, `research/batch.py`, `research/run_review.py`를 거칩니다.

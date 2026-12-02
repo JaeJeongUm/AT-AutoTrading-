@@ -10,6 +10,10 @@
 2. `examples/offline/scenario.json`을 복사하고 실제 데이터와 연구 조건으로 채웁니다. `sessions`는 거래일별 UTC 개장·폐장, `memberships`는 종목·발행사·시점별 편입 구간과 공개 시각입니다. 부분 편입·편출이나 달력 자료의 원출처 및 완전성은 별도 확인이 필요합니다.
 3. `automated-trading replay --dataset-id <ID> --scenario <JSON>`으로 실행합니다. 출력된 폴더를 `verify-run`, `record-run`에 전달합니다. 실행별 JSON, 체결·거래·평가 CSV와 요약은 `reports/generated/runs/`에 저장합니다.
 
+등록 자료는 처음 재생할 때 `data/cache/market-bars.sqlite3`에 적재됩니다. 원본 CSV와 등록부 해시는 실행마다 대조합니다. SQLite는 원본 해시별로 행을 저장하며 전체 재생 시 행 수와 내용 해시를 대조합니다. 조회 DB에 오류가 발생하면 실행을 중단합니다. 원본 경로의 무결성을 확인한 후 조회 DB를 재생성하거나 `replay --storage csv --dataset-id <ID> --scenario <JSON>`으로 직접 비교할 수 있습니다.
+
+개발 구간을 사전에 확정한 Alpaca 수집에는 `download-alpaca --partition development`를 함께 지정할 수 있습니다. 수집 원본과 결과 CSV는 계속 보존됩니다. 현재 재생 명령은 선택한 자료 묶음 전체를 모델에 전달합니다. SQLite에는 종목·기간·공개 시각을 조건으로 조회할 수 있는 인덱스와 조회 기능이 있습니다.
+
 ### 선택 입력
 
 | 필드 | 실행 동작 |

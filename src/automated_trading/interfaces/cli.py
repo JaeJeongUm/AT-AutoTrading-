@@ -104,6 +104,7 @@ def main() -> None:
     replay_parser = commands.add_parser("replay", help="합성 예제 또는 등록 CSV로 연구 실행")
     replay_parser.add_argument("--scenario", type=Path, help="개발 구간 연구 시나리오 JSON")
     replay_parser.add_argument("--dataset-id", help="라이선스와 해시가 확인된 등록 자료")
+    replay_parser.add_argument("--storage", choices=("sqlite", "csv"), default="sqlite", help="등록 자료 조회 방식")
     verify_parser = commands.add_parser("verify-run", help="저장된 연구 실행의 산출물 검증")
     verify_parser.add_argument("directory", type=Path)
     record = commands.add_parser("record-run", help="검증된 연구 실행을 별도 분석 원장과 일지에 기록")
@@ -134,6 +135,8 @@ def main() -> None:
     alpaca_parser.add_argument("--start", required=True, help="시작 날짜 또는 시간대 포함 RFC 3339 시각")
     alpaca_parser.add_argument("--end", required=True, help="종료 날짜 또는 시간대 포함 RFC 3339 시각")
     alpaca_parser.add_argument("--dataset-id", required=True, help="새 데이터 묶음 ID; 기존 원본은 덮어쓰지 않음")
+    alpaca_parser.add_argument("--partition", choices=("development", "model_selection", "locked"),
+                               help="수집 전에 확정한 연구 자료 구간")
     args = parser.parse_args()
     root = _project_root(parser)
     # 자격 증명 확인은 설정 파일 검증보다 먼저 처리합니다.
@@ -166,7 +169,7 @@ def main() -> None:
         return
     if args.명령 == "replay":
         try:
-            artifact = replay(root, args.scenario, args.dataset_id)
+            artifact = replay(root, args.scenario, args.dataset_id, storage=args.storage)
         except (KeyError, TypeError, ValueError, OSError) as error:
             parser.error(f"연구 실행 중단: {error}")
         print(json.dumps({"run_id": artifact["run_id"], "directory": str(artifact["run_directory"])}, ensure_ascii=False))
@@ -223,6 +226,7 @@ def main() -> None:
                 start=args.start,
                 end=args.end,
                 dataset_id=args.dataset_id,
+                partition=args.partition,
             )
         except AlpacaDataError as error:
             parser.error(str(error))

@@ -4,6 +4,7 @@ import json
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 import shutil
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -14,7 +15,8 @@ from urllib.request import urlopen
 
 from automated_trading.backtest.audit import reconcile_result
 from automated_trading.backtest.runs import verified_documents, verify_backtest_run
-from automated_trading.data.data_catalog import register_local_csv_dataset
+from automated_trading.data.bar_cache import BarCache
+from automated_trading.data.data_catalog import load_registered_bars, register_local_csv_dataset
 from automated_trading.interfaces.dashboard import dashboard_server
 from automated_trading.research.learning_store import LearningStore
 from automated_trading.research.replay import replay
@@ -83,10 +85,37 @@ class OfflineWorkflowTests(unittest.TestCase):
                                    license_status="CONFIRMED", retrieved_at_utc="2025-02-01T00:00:00Z", metadata={"partition":"development"})
         _, result = verified_documents(replay(self.root, self.path, "fixture")["run_directory"])
         self.assertEqual(result["source_kind"], "REGISTERED_CSV")
+        csv_run = replay(self.root, self.path, "fixture", storage="csv")["run_directory"]
+        self.assertEqual(verified_documents(csv_run)[1], result)
+        bars, digest = load_registered_bars(self.root, "fixture")
+        db = self.root / "data/cache/market-bars.sqlite3"
+        cache = BarCache(db)
+        self.assertEqual(cache.load(digest, symbol="test", interval="1m",
+                                    start=bars[0].timestamp_utc, end=bars[-1].timestamp_utc,
+                                    as_of=bars[0].available_at_utc), bars[:1])
+        with sqlite3.connect(db) as connection:
+            connection.execute("UPDATE bars SET volume=volume+1 WHERE ordinal=0")
+        with self.assertRaisesRegex(ValueError, "SQLite 시세 무결성"):
+            replay(self.root, self.path, "fixture")
         with path.open("a", encoding="utf-8") as stream:
             stream.write("\n")
         with self.assertRaisesRegex(ValueError, "해시"):
             replay(self.root, self.path, "fixture")
+
+    def test_SQLite_적재는_실패시_롤백하고_재시도해도_중복되지_않는다(self):
+        from automated_trading.data.data_catalog import _read_bars
+        bars = list(_read_bars(self.root / "examples/offline/bars.csv"))
+        cache = BarCache(self.root / "cache.sqlite3")
+        with self.assertRaises(sqlite3.IntegrityError):
+            cache.populate("duplicate", 2, iter([bars[0], bars[0]]))
+        with self.assertRaisesRegex(ValueError, "CSV 행 수"):
+            cache.populate("missing", len(bars), iter(bars[:1]))
+        for digest in ("duplicate", "missing"):
+            with self.assertRaisesRegex(ValueError, "시세 묶음이 없습니다"):
+                cache.load(digest)
+            cache.populate(digest, len(bars), iter(bars))
+            cache.populate(digest, len(bars), iter(bars))
+            self.assertEqual(cache.load(digest), bars)
 
     def test_원화평가와_미래환율_차단(self):
         fx = {"home_currency":"KRW", "account_currency":"USD", "starting_home_cash":101000,
