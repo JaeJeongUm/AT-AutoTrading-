@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>모의투자 | AutomatedTrading</title>
+  <link rel="stylesheet" href="./styles.css"><link rel="stylesheet" href="./runs.css">
+</head>
+<body><main class="run-page" data-mode="paper">
+  <nav aria-label="실행 모드"><a href="./runs.html">백테스트</a> · <a href="./live.html">실전 자동매매</a></nav>
+  <h1>모의투자</h1>
+  <label for="account">가상 계좌</label> <select id="account"></select>
+  <p>Alpaca IEX 시세 · 가상 체결 · USD</p>
+  <p id="state" role="status"></p>
+  <dl id="details"></dl>
+  <section><h2>최근 가상 체결</h2><div><table><thead><tr><th>체결 시각 UTC</th><th>구분</th><th>수량</th><th>가격</th><th>비용</th></tr></thead><tbody id="fills"></tbody></table></div></section>
+</main><script type="module" src="./operations.js"></script></body>
+</html>

@@ -23,6 +23,8 @@ from ..research.replay import replay
 from ..research.batch import batch_replay
 from ..research.run_review import compare_runs, record_run
 from .dashboard import dashboard_server
+from ..paper.worker import PaperStrategy, run_worker
+from ..paper.learning import collect_cases
 from ..backtest.runs import verify_backtest_run
 from ..governance.settings import load_project_settings
 
@@ -101,6 +103,10 @@ def main() -> None:
         probe.add_argument("--"+arg, required=True)
     dash = commands.add_parser("dashboard", help="검증된 연구 결과를 로컬에서 열람")
     dash.add_argument("--port", type=int, default=8000)
+    paper = commands.add_parser("paper", help="현재 IEX 시세와 가상 현금으로 별도 모의투자 실행")
+    paper.add_argument("strategy", type=Path, help="모의 계좌 및 전략 JSON")
+    paper_cases = commands.add_parser("paper-cases", help="모의투자 판단과 청산 결과를 학습 원장에 추가")
+    paper_cases.add_argument("account")
     replay_parser = commands.add_parser("replay", help="합성 예제 또는 등록 CSV로 연구 실행")
     replay_parser.add_argument("--scenario", type=Path, help="개발 구간 연구 시나리오 JSON")
     replay_parser.add_argument("--dataset-id", help="라이선스와 해시가 확인된 등록 자료")
@@ -143,6 +149,21 @@ def main() -> None:
     # 설정이 아직 올바르지 않아도 키 설정 상태를 볼 수 있어야 합니다.
     if args.명령 == "credentials":
         _run_credentials(parser, root, write_template=args.write_template)
+        return
+    if args.명령 == "paper-cases":
+        try:
+            print(json.dumps(collect_cases(root, args.account), ensure_ascii=False))
+        except (OSError, ValueError, sqlite3.Error) as error:
+            parser.error(str(error))
+        return
+    if args.명령 == "paper":
+        try:
+            strategy = PaperStrategy(**json.loads(args.strategy.read_bytes()))
+            run_worker(root, strategy)
+        except KeyboardInterrupt:
+            pass
+        except (AlpacaDataError, OSError, TypeError, ValueError, KeyError, sqlite3.Error) as error:
+            parser.error(f"모의투자 중단: {error}")
         return
     settings = load_project_settings(root)
     database_path = root / settings["runtime"]["learning_database"]
