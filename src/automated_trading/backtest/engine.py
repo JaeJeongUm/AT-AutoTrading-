@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any, Iterable
 
@@ -13,6 +13,27 @@ from ..data.models import utc_timestamp
 
 
 SIGNAL_ACTIONS = {"BUY", "SELL", "HOLD", "NO_TRADE"}
+
+
+@dataclass(frozen=True)
+class StockSplit:
+    """효력 시각에 기존 old_shares주가 new_shares주로 바뀌는 분할."""
+
+    symbol: str
+    effective_at_utc: str | datetime
+    available_at_utc: str | datetime
+    new_shares: int
+    old_shares: int
+
+    def normalized(self) -> "StockSplit":
+        symbol = self.symbol.strip().upper()
+        if not symbol or any(type(n) is not int or n <= 0 for n in (self.new_shares, self.old_shares)):
+            raise ValueError("분할에는 종목과 양의 정수 신주·구주 비율이 필요합니다.")
+        effective = utc_timestamp(self.effective_at_utc)
+        available = utc_timestamp(self.available_at_utc)
+        if available > effective:
+            raise ValueError("효력 시각 이후에 입수한 분할 자료는 소급 적용할 수 없습니다.")
+        return StockSplit(symbol, effective, available, self.new_shares, self.old_shares)
 
 
 @dataclass(frozen=True)
@@ -73,7 +94,10 @@ class ExecutionConfig:
             raise ValueError("미결제 매도대금 재사용 여부는 true 또는 false여야 합니다.")
 
 
-def simulate_long_only(bars: Iterable[MarketBar], signals: Iterable[TradeSignal], config: ExecutionConfig) -> dict[str, Any]:
+def simulate_long_only(
+    bars: Iterable[MarketBar], signals: Iterable[TradeSignal], config: ExecutionConfig,
+    *, splits: Iterable[StockSplit] = (),
+) -> dict[str, Any]:
     """신호 다음 봉의 시가를 체결가 대리값으로 쓰는 결정론적 연구 시뮬레이션.
 
     호가·세금·환전·시장 충격·부분 체결·거래 정지 및 체결 보장은 모델링하지 않습니다.
@@ -139,8 +163,38 @@ def simulate_long_only(bars: Iterable[MarketBar], signals: Iterable[TradeSignal]
     for bar in normalized_bars:
         latest_bars_by_time.setdefault(bar.timestamp_utc, []).append(bar)
 
+    start, end = min(latest_bars_by_time), max(latest_bars_by_time)
+    splits_by_time: dict[str, dict[str, StockSplit]] = {}
+    for event in splits:
+        split = event.normalized()
+        if split.symbol not in by_symbol or not start <= split.effective_at_utc <= end:
+            raise ValueError("분할의 종목 또는 효력 시각이 실행 자료 범위 밖입니다.")
+        at_time = splits_by_time.setdefault(split.effective_at_utc, {})
+        if split.symbol in at_time:
+            raise ValueError("같은 종목·효력 시각의 분할이 중복되었습니다.")
+        at_time[split.symbol] = split
+
+    split_history = []
     stale_mark_count = 0
-    for fill_time in sorted(latest_bars_by_time):
+    for fill_time in sorted(latest_bars_by_time.keys() | splits_by_time.keys()):
+        # 같은 시각의 주문은 분할 효력이 발생한 뒤의 원주가와 수량으로 체결합니다.
+        at_time = splits_by_time.get(fill_time, {})
+        for symbol in sorted(at_time):
+            split = at_time[symbol]
+            position = positions.get(symbol)
+            before = position["quantity"] if position else 0
+            after, remainder = divmod(before * split.new_shares, split.old_shares)
+            if remainder:
+                raise ValueError(f"B1_FRACTIONAL_SPLIT: {symbol} 단주의 현금 정산 자료가 필요합니다.")
+            if position:
+                position["quantity"] = after
+                position["entry_price"] *= split.old_shares / split.new_shares
+            if symbol in last_prices:
+                last_prices[symbol] *= split.old_shares / split.new_shares
+            split_history.append({
+                **asdict(split), "quantity_before": before, "quantity_after": after,
+                "entry_cost_including_fee": position["entry_cost"] if position else 0.0,
+            })
         orders = scheduled.get(fill_time, [])
         sell_orders = sorted(
             ((signal, bar) for signal, bar in orders if signal.action == "SELL"),
@@ -206,7 +260,7 @@ def simulate_long_only(bars: Iterable[MarketBar], signals: Iterable[TradeSignal]
             }
             fills.append({"signal_id": signal.signal_id, "symbol": signal.symbol, "status": "FILLED", "side": "BUY", "quantity": quantity, "price": fill_price, "commission": commission})
 
-        for bar in latest_bars_by_time[fill_time]:
+        for bar in latest_bars_by_time.get(fill_time, []):
             last_prices[bar.symbol] = bar.close
             last_price_times[bar.symbol] = fill_time
         market_value = sum(position["quantity"] * last_prices.get(symbol, position["entry_price"]) for symbol, position in positions.items())
@@ -252,13 +306,14 @@ def simulate_long_only(bars: Iterable[MarketBar], signals: Iterable[TradeSignal]
         ],
         "unfilled_signals": no_next_bar + [fill for fill in fills if fill["status"] in {"INSUFFICIENT_CASH", "NO_POSITION", "ALREADY_LONG"}],
         "fills": fills,
+        "stock_splits": split_history,
         "trades": closed_trades,
         "equity_curve": equity_curve,
         "P9": None,
         "P10": None,
         "limitations_ko": [
             "다음 봉 시가는 체결가 대리값이며 체결을 보장하지 않습니다.",
-            "보유 중 분할·배당·합병에 따른 수량과 현금 조정은 지원하지 않습니다.",
+            "분할은 입력한 이벤트만 반영합니다. 단주 현금 정산, 배당 및 합병은 지원하지 않습니다.",
             "호가 대기열, 세금, 환전, 부분 체결, 거래 정지, 주문 거절 및 시장 충격은 모델링하지 않습니다.",
             "시점별 환율 변환과 다중 통화 포트폴리오는 아직 지원하지 않습니다.",
             "미결제 매도대금 재사용은 기본 차단합니다. 재사용을 켜면 별도 체결 가정이며 결제 규칙 검증을 대체하지 않습니다.",

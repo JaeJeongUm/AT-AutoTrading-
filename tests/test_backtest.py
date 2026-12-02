@@ -3,7 +3,7 @@
 import unittest
 from dataclasses import replace
 
-from automated_trading.backtest.engine import ExecutionConfig, TradeSignal, simulate_long_only
+from automated_trading.backtest.engine import ExecutionConfig, StockSplit, TradeSignal, simulate_long_only
 from automated_trading.data.market_data import MarketBar
 
 
@@ -137,6 +137,61 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(result["fills"][0]["price"], 50)
         self.assertEqual(result["fills"][0]["quantity"], 3)
         self.assertEqual(result["ending_equity"], 150)
+
+
+class 보유중분할검사(unittest.TestCase):
+    def setUp(self):
+        self.시각 = ["2025-01-02T20:58:00Z", "2025-01-02T20:59:00Z", "2025-01-03T14:30:00Z"]
+        판단, 진입, 분할 = self.시각
+        self.봉 = [bar(t, p, p) for t, p in zip(self.시각, (100, 100, 50))]
+        self.매수 = TradeSignal("진입", "AAPL", 판단, 판단, "BUY")
+        self.매도 = TradeSignal("청산", "AAPL", 진입, 진입, "SELL")
+        self.분할 = StockSplit("aapl", 분할, 판단, 2, 1)
+        self.설정 = config(initial_cash=101, position_weight=1, commission_per_side_rate=0.01, slippage_per_side_rate=0)
+
+    def test_분할_직전과_직후_평가액과_현금이_일치한다(self):
+        result = simulate_long_only(self.봉, [self.매수], self.설정, splits=[self.분할])
+        before, after = result["equity_curve"][-2:]
+        for field in ("market_value", "settled_cash", "unsettled_sale_proceeds", "equity", "drawdown"):
+            self.assertEqual(before[field], after[field], field)
+        self.assertEqual(result["open_positions"][0]["quantity"], 2)
+        event, = result["stock_splits"]
+        self.assertEqual((event["quantity_before"], event["quantity_after"], event["entry_cost_including_fee"]), (1, 2, 101))
+
+    def test_분할_시각_매도에_수수료와_기존_취득원가를_반영한다(self):
+        result = simulate_long_only(self.봉, [self.매수, self.매도], self.설정, splits=[self.분할])
+        trade, = result["trades"]
+        self.assertEqual((trade["quantity"], trade["entry_cost_including_fee"], trade["exit_proceeds_after_fee"]), (2, 101, 99))
+        self.assertEqual(result["realized_net_pnl"], -2)
+        self.assertEqual(result["final_unsettled_sale_proceeds"], 99)
+
+    def test_봉_사이_분할과_역분할을_효력순으로_처리한다(self):
+        first = replace(self.분할, effective_at_utc="2025-01-03T14:00:00Z")
+        reverse = replace(self.분할, new_shares=1, old_shares=2)
+        bars = [*self.봉[:-1], bar(self.시각[-1], 105, 105)]
+        result = simulate_long_only(bars, [self.매수], self.설정, splits=[reverse, first])
+        intermediate = result["equity_curve"][-2]
+        self.assertEqual((intermediate["market_value"], intermediate["stale_mark_symbols"]), (100, ["AAPL"]))
+        self.assertEqual(result["open_positions"][0]["quantity"], 1)
+        self.assertEqual(result["ending_equity"], 105)
+
+    def test_분할_당일_새로_산_주식에는_분할을_거듭_적용하지_않는다(self):
+        buy = replace(self.매수, decided_at_utc=self.시각[1])
+        result = simulate_long_only(self.봉, [buy], self.설정, splits=[self.분할])
+        self.assertEqual(result["stock_splits"][0]["quantity_after"], 0)
+        self.assertEqual(result["open_positions"][0]["quantity"], 2)
+
+    def test_분할_입력_오류와_단주_발생은_실행을_중단한다(self):
+        for events, message in [
+            ([self.분할, self.분할], "중복"),
+            ([replace(self.분할, old_shares=0)], "양의 정수"),
+            ([replace(self.분할, available_at_utc="2025-01-04T00:00:00Z")], "소급"),
+            ([replace(self.분할, symbol="MSFT")], "범위 밖"),
+            ([replace(self.분할, effective_at_utc="2025-01-04T00:00:00Z")], "범위 밖"),
+            ([replace(self.분할, new_shares=1, old_shares=2)], "B1_FRACTIONAL_SPLIT"),
+        ]:
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                simulate_long_only(self.봉, [self.매수], self.설정, splits=events)
 
 
 if __name__ == "__main__":
