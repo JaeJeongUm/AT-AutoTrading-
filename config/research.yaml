@@ -1,0 +1,50 @@
+# 아래 수치는 메타프롬프트가 제안한 연구 시작값이며 실제 조건으로 확인되지 않았습니다.
+schema_version: 1
+research_status: NEEDS_DATA_CREDENTIALS_AND_VALIDATION
+market:
+  region: US
+  session: regular
+  timezone_exchange: America/New_York
+  timezone_storage: UTC
+  timezone_display: Asia/Seoul
+  scope: US_EQUITIES_LONG_ONLY
+  scope_status: USER_CONFIRMED
+  universe_definition: USER_SYMBOLS_WITH_POINT_IN_TIME_MEMBERSHIP_REQUIRED
+  universe_status: POINT_IN_TIME_UNIVERSE_REQUIRED
+  include_etfs: false
+market_data:
+  provider: Alpaca Market Data API
+  plan: Basic
+  feed: iex
+  adjustment: raw
+  license: PERSONAL_NONCOMMERCIAL_NO_REDISTRIBUTION
+  license_status: REVIEWED_CONDITIONAL_ON_PERSONAL_NONCOMMERCIAL_USE
+  credentials_required: true
+  historical_start: 2016
+  coverage_note: IEX 단일 거래소 자료로 미국 전체 시장 대표성이 없음
+broker:
+  provider: KIS Open API
+  status: UNCONFIRMED
+  adapter_enabled: false
+capital:
+  initial_krw: 1000000
+  status: USER_CONFIRMED
+  confirmed_at: 2026-12-01
+cost_assumptions:
+  currency: USD
+  commission_per_side_rate: 0.0007
+  slippage_per_side_rate: 0.0005
+  status: PROPOSED_ONLY
+research:
+  candidate_budget: 100
+  candidate_budget_approval_reference: null
+  mode: RESEARCH
+  leverage_allowed: false
+  short_selling_allowed: false
+  options_allowed: false
+  leveraged_etf_allowed: false
+goals:
+  one_year_asset_multiple: 10
+  minimum_one_year_asset_multiple: 9
+  target_probability: 0.8
+  status: RESEARCH_GOAL_NOT_A_VERIFIED_FORECAST

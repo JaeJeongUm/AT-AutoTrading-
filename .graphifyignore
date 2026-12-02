@@ -1,0 +1,25 @@
+# 비밀정보, 원시 자료, 실행 데이터 및 Graphify 자체 산출물은 색인하지 않습니다.
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.pyc
+learning_data/
+checkpoints/
+logs/
+reports/generated/
+data/raw/
+data/curated/
+data/cache/
+graphify-out/
+.codex/skills/graphify/
+.playwright-mcp/
+.pytest_cache/
+.claude/settings.local.json
+strategy_management/releases/
+strategy_management/candidates/
+strategy_management/weekly_optimization/
+strategy_management/archive/
+strategy_management/rejected_strategies/

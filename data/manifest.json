@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "status": "PROVIDER_SELECTED_NO_DATA",
+  "bar_schema": "automated_trading.data.market_data.MarketBar",
+  "required_metadata": [
+    "dataset_id",
+    "provider",
+    "license",
+    "coverage_start_utc",
+    "coverage_end_utc",
+    "retrieved_at_utc",
+    "price_basis",
+    "row_count",
+    "sha256"
+  ],
+  "datasets": [],
+  "provider_decision_ko": "Alpaca Basic/IEX 선택. 개인·비상업적 로컬 연구 전용이며 재배포 금지.",
+  "note_ko": "공급원과 제한된 이용조건은 검토했으나 API 자격 증명과 실제 원본 데이터가 없어 데이터 검증 및 백테스트 결과는 없습니다. IEX는 미국 전체 시장 대표성이 없습니다."
+}

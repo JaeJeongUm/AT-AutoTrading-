@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "type": "stdio",
+      "command": "cmd",
+      "args": ["/d", "/c", "npx", "-y", "@playwright/mcp@0.0.86", "--headless", "--isolated", "--allowed-origins", "http://127.0.0.1:8000;http://localhost:8000"]
+    }
+  }
+}

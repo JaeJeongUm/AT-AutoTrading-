@@ -1,0 +1,9 @@
+# 연구 전용 초기 상태. 실전 기능은 별도 사용자 확인 및 릴리스 절차 전까지 꺼 둡니다.
+schema_version: 1
+mode: RESEARCH
+live_enabled: false
+order_submission_enabled: false
+require_explicit_live_authorization: true
+active_release_id: null
+learning_database: learning_data/learning.sqlite3
+checkpoint_directory: checkpoints

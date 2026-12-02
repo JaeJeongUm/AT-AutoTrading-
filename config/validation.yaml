@@ -1,0 +1,20 @@
+# 실측 데이터와 사용자 확인 전에 잠금 검증 기준을 임의로 확정하지 않습니다.
+schema_version: 1
+state: NOT_CONFIGURED
+data_splits:
+  development_ratio: null
+  model_selection_ratio: null
+  locked_ratio: null
+  locked_period: null
+  status: WAITING_FOR_DATA_AND_USER_CONFIRMATION
+candidate_acceptance:
+  maximum_allowed_risk: null
+  cost_stress_pass_line: null
+  minimum_trade_sample: null
+  minimum_improvement_margin: null
+  status: NOT_CONFIGURED
+probability_estimation:
+  minimum_independent_annual_windows: null
+  monte_carlo_paths: 10000
+  random_seed: null
+  status: NOT_RUN

@@ -1,0 +1,5 @@
+# 활성 릴리스가 없어 운영 파라미터는 미설정입니다.
+schema_version: 1
+state: UNINITIALIZED
+active_release_id: null
+parameters: null

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "automated-trading-research"
+version = "0.1.0"
+description = "한국어 기반 자동매매 연구 및 검증 기반"
+requires-python = ">=3.10"
+dependencies = ["PyYAML>=6.0,<7.0", "tzdata>=2025.2; platform_system == 'Windows'"]
+
+[project.scripts]
+automated-trading = "automated_trading.interfaces.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,5 @@
+# 운영체제와 관계없이 텍스트의 바이트 해시를 재현합니다.
+* text=auto eol=lf
+*.webp binary
+*.png binary
+*.jpg binary

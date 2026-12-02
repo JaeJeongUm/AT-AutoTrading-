@@ -1,0 +1,129 @@
+"""신호 시점, 다음 봉 시가 체결 대리값, 현금·비용 제약 검사."""
+
+import unittest
+
+from automated_trading.backtest.engine import ExecutionConfig, TradeSignal, simulate_long_only
+from automated_trading.data.market_data import MarketBar
+
+
+TIMES = [
+    "2025-01-02T14:30:00Z",
+    "2025-01-02T14:31:00Z",
+    "2025-01-02T14:32:00Z",
+    "2025-01-02T14:33:00Z",
+]
+
+
+def bar(timestamp, open_, close, *, symbol="AAPL", currency="USD"):
+    return MarketBar(
+        symbol=symbol, interval="1m", timestamp_utc=timestamp, available_at_utc=timestamp,
+        open=open_, high=max(open_, close) + 1, low=min(open_, close) - 1,
+        close=close, volume=1000, currency=currency, price_basis="RAW", source_id="fixture",
+    )
+
+
+def config(**overrides):
+    values = {
+        "initial_cash": 1000.0,
+        "currency": "USD",
+        "commission_per_side_rate": 0.01,
+        "slippage_per_side_rate": 0.01,
+        "position_weight": 0.5,
+    }
+    values.update(overrides)
+    return ExecutionConfig(**values)
+
+
+class BacktestTests(unittest.TestCase):
+    def setUp(self):
+        self.bars = [
+            bar(TIMES[0], 100, 100),
+            bar(TIMES[1], 110, 112),
+            bar(TIMES[2], 120, 125),
+            bar(TIMES[3], 130, 129),
+        ]
+
+    def test_signal_fills_at_next_bar_open_and_exits_with_costs(self):
+        signals = [
+            TradeSignal("진입", "AAPL", TIMES[0], TIMES[0], "BUY"),
+            TradeSignal("청산", "AAPL", TIMES[2], TIMES[2], "SELL"),
+        ]
+        result = simulate_long_only(self.bars, signals, config())
+        self.assertEqual(result["status"], "SIMULATION_ONLY")
+        self.assertEqual(result["execution_model"], "NEXT_BAR_OPEN_PROXY")
+        self.assertEqual(result["fills"][0]["price"], 111.1)
+        self.assertEqual(result["fills"][0]["quantity"], 4)
+        self.assertEqual(result["fills"][1]["price"], 128.7)
+        self.assertAlmostEqual(result["trades"][0]["realized_net_pnl"], 60.808)
+        self.assertAlmostEqual(result["ending_equity"], 1060.808)
+        self.assertIsNone(result["P9"])
+        self.assertIsNone(result["P10"])
+
+    def test_same_bar_fill_is_not_used_and_buy_cannot_exceed_cash(self):
+        result = simulate_long_only(
+            self.bars,
+            [TradeSignal("진입", "AAPL", TIMES[0], TIMES[0], "BUY")],
+            config(position_weight=1.0),
+        )
+        entry = result["fills"][0]
+        self.assertEqual(entry["price"], 111.1)
+        self.assertLessEqual(entry["quantity"] * entry["price"] * 1.01, 1000.0)
+        self.assertEqual(entry["status"], "FILLED")
+
+    def test_future_information_cannot_generate_signal(self):
+        with self.assertRaises(ValueError):
+            simulate_long_only(
+                self.bars,
+                [TradeSignal("미래정보", "AAPL", TIMES[0], TIMES[1], "BUY")],
+                config(),
+            )
+
+    def test_currency_mismatch_is_rejected_until_fx_support_exists(self):
+        with self.assertRaisesRegex(ValueError, "FX"):
+            simulate_long_only(
+                [bar(timestamp, open_, close, currency="KRW") for timestamp, open_, close in zip(TIMES, (100, 110, 120, 130), (100, 112, 125, 129))],
+                [],
+                config(currency="USD"),
+            )
+
+    def test_conflicting_same_symbol_orders_at_same_fill_time_are_rejected(self):
+        signals = [
+            TradeSignal("매수", "AAPL", TIMES[0], TIMES[0], "BUY"),
+            TradeSignal("매도", "AAPL", TIMES[0], TIMES[0], "SELL"),
+        ]
+        with self.assertRaisesRegex(ValueError, "여러 주문 신호"):
+            simulate_long_only(self.bars, signals, config())
+
+    def test_missing_next_bar_is_reported_as_unfilled(self):
+        result = simulate_long_only(
+            self.bars,
+            [TradeSignal("마지막봉", "AAPL", TIMES[-1], TIMES[-1], "BUY")],
+            config(),
+        )
+        self.assertEqual(result["unfilled_signals"], [{"signal_id": "마지막봉", "status": "NO_NEXT_BAR"}])
+        self.assertEqual(result["closed_trade_count"], 0)
+
+    def test_unsettled_sale_proceeds_are_not_reused_by_default(self):
+        signals = [
+            TradeSignal("첫매수", "AAPL", TIMES[0], TIMES[0], "BUY"),
+            TradeSignal("첫매도", "AAPL", TIMES[1], TIMES[1], "SELL"),
+            TradeSignal("재매수", "AAPL", TIMES[2], TIMES[2], "BUY"),
+        ]
+        result = simulate_long_only(
+            self.bars,
+            signals,
+            config(initial_cash=500.0, position_weight=1.0),
+        )
+        self.assertEqual([fill["status"] for fill in result["fills"]], ["FILLED", "FILLED", "INSUFFICIENT_CASH"])
+        self.assertGreater(result["final_unsettled_sale_proceeds"], 0)
+        self.assertGreaterEqual(result["final_settled_cash"], 0)
+        self.assertEqual(result["open_positions"], [])
+
+    def test_data_price_basis_mix_is_rejected(self):
+        adjusted = MarketBar(**{**self.bars[0].__dict__, "price_basis": "ADJUSTED"})
+        with self.assertRaisesRegex(ValueError, "B1_PRICE_BASIS_MIXED"):
+            simulate_long_only([self.bars[0], adjusted], [], config())
+
+
+if __name__ == "__main__":
+    unittest.main()

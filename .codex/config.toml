@@ -1,0 +1,32 @@
+# 신뢰한 프로젝트에서 적용할 기본 파일 쓰기 범위입니다.
+sandbox_mode = "workspace-write"
+
+[mcp_servers.openaiDeveloperDocs]
+url = "https://developers.openai.com/mcp"
+enabled = true
+required = false
+startup_timeout_sec = 10
+
+# 프로젝트 로컬 graphify-out/graph.json만 읽는 MCP 서버입니다.
+[mcp_servers.graphify]
+command = "python"
+args = [".codex/graphify_local.py", "mcp"]
+enabled = true
+required = false
+startup_timeout_sec = 15
+
+# 최신 라이브러리 문서를 프로젝트 범위에서 조회합니다. API 키 없이 기본 제한으로 사용합니다.
+[mcp_servers.context7]
+command = "C:\\Program Files\\nodejs\\npx.cmd"
+args = ["-y", "@upstash/context7-mcp@4.9.2"]
+enabled = true
+required = false
+startup_timeout_sec = 30
+
+# 로컬 Chromium을 격리 실행해 대시보드의 반응형 화면과 동작을 점검합니다.
+[mcp_servers.playwright]
+command = "C:\\Program Files\\nodejs\\npx.cmd"
+args = ["-y", "@playwright/mcp@0.0.86", "--headless", "--isolated", "--allowed-origins", "http://127.0.0.1:8000;http://localhost:8000"]
+enabled = true
+required = false
+startup_timeout_sec = 60

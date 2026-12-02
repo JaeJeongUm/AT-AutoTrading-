@@ -1,0 +1,29 @@
+# 비밀 정보와 로컬 실행 산출물
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.playwright-mcp/
+.claude/settings.local.json
+.venv/
+venv/
+build/
+dist/
+
+# 로컬 영구 저장 데이터와 임시 산출물
+learning_data/
+strategy_management/releases/
+strategy_management/candidates/
+strategy_management/weekly_optimization/
+strategy_management/archive/
+strategy_management/rejected_strategies/
+checkpoints/**
+logs/**
+reports/generated/**
+data/raw/**
+data/curated/**
+data/cache/**
+graphify-out/**

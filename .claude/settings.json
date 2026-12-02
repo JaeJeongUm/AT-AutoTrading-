@@ -1,0 +1,12 @@
+{
+  "enabledMcpjsonServers": ["playwright"],
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Edit(./.env)",
+      "Write(./.env)",
+      "Bash(curl *openapi.koreainvestment.com*)",
+      "Bash(curl *api.alpaca.markets*)"
+    ]
+  }
+}

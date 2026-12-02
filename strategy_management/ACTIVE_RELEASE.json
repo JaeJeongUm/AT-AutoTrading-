@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "status": "UNINITIALIZED",
+  "active_release_id": null,
+  "mode": "RESEARCH",
+  "code_hash": null,
+  "configuration_hash": null,
+  "model_hash": null,
+  "approved_at_utc": null,
+  "approval_reference": null,
+  "note_ko": "활성화된 검증 전략이 없습니다. 연구 및 모의 준비 상태만 허용합니다."
+}
