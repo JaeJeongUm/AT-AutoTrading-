@@ -41,7 +41,7 @@ tests/                       # 기능 경계별 자동 검사
 | `research` | 시간 분할·purge, 학습 이벤트, 일지, 재개 체크포인트 | `data`의 시간 정규화 모델 |
 | `governance` | 설정값 검증, 비밀값 상태, 안전한 릴리스 상태 | 표준 라이브러리 및 설정 라이브러리 |
 | `interfaces` | CLI 인자·출력과 각 기능 연결 | 위 패키지 전체; 정책이나 회계를 직접 재구현하지 않음 |
-| `dashboard` | 백테스트 결과를 사람이 보는 화면으로 표현 | 향후 읽기 전용 결과 API/직렬화 계약; 현재는 예시 데이터 |
+| `dashboard` | 백테스트 결과를 사람이 보는 화면으로 표현 | 로컬 읽기 전용 결과 API와 조작용 예시 화면 |
 
 하위 기능에서 `interfaces`를 역참조하지 않습니다. 기능 간 순환 import를 만들지 않으며, 수수료·체결·위험 정책을 CLI나 화면에 중복 구현하지 않습니다. 새 기능이 필요할 때는 해당 도메인 패키지에 구현하고 `interfaces`에서 호출합니다.
 
@@ -62,7 +62,7 @@ tests/                       # 기능 경계별 자동 검사
 | `learning_data/` | 로컬 학습 원장·DB·운영 기록 | 개인정보/실행 자료로 Git 추적 금지 |
 | `strategy_management/` | 현재·후보 전략과 릴리스 기록 | 검증 전 활성화·성과 주장 금지 |
 | `reports/`, `logs/`, `checkpoints/` | 연구 결과 및 실행 중 생성물 | 템플릿과 정책 문서 외 생성 결과는 Git 제외 |
-| `dashboard/` | 브라우저 대시보드 | 현재는 예시 화면이며 엔진·계좌와 미연결 |
+| `dashboard/` | 브라우저 대시보드 | 저장된 엔진 결과와 예시 화면. 실계좌 미연결 |
 | `docs/`, `metaPrompt/` | 한국어 안내/결정 문서, 상위 요구사항 원문 | 메타프롬프트 원문은 보존 |
 | `.agents/skills/`, `.codex/skills/` | 저장소 전용 스킬 | Codex 전역 설치와 분리 |
 
@@ -74,7 +74,7 @@ tests/                       # 기능 경계별 자동 검사
 |---|---|
 | indicators, scanners, strategies, regime, models, agents, opportunity | 전략 신호·후보 생성은 `research/` 예정. 현재 시뮬레이터는 호출자가 만든 신호를 받음 |
 | execution, portfolio, backtest | 연구용 체결·현금·포지션 계산은 `backtest/engine.py`, 실행 기록과 검증은 `backtest/runs.py`. 자본 배분은 백테스트 안에서 검증 예정 |
-| risk, governance | 모드·승격 차단과 설정 검증은 `governance/`. 독립 위험 엔진은 이 패키지에 구현 예정 |
+| risk, governance | 모드·승격 차단과 설정 검증은 `governance/`. 명시한 연구용 매수 한도는 `governance/research_risk.py`에서 검사 |
 | broker | 자격 증명 선언은 `governance/credentials.py`. 증권사 연동은 `interfaces/` 경계에 배치 예정. 시세 수집은 `data/` |
 | optimizer, failure_analysis, learning | 후보 원장·시간 분리·일지·체크포인트는 `research/`. 최적화와 실패 분석은 후속 작업 |
 | main.py, tests | CLI는 `interfaces/cli.py`, 모듈 실행은 `__main__.py`, 검사는 루트 `tests/` |
@@ -87,7 +87,7 @@ tests/                       # 기능 경계별 자동 검사
 2. `data/`가 형식·시점 무결성을 확인하고 검증된 파생물은 원본과 재현 가능한 변환 정보를 연결합니다.
 3. `backtest/`는 명시적으로 전달된 신호와 비용 가정으로 연구 시뮬레이션만 실행합니다.
 4. 실행별 결과는 `reports/generated/`에 별도 ID와 해시로 저장하고, `research/`는 학습 이벤트·일지·재개 상태를 기록합니다.
-5. `dashboard/`는 향후 검증된 실행 결과를 읽어 표시합니다. 지금 보이는 값은 예시이며 엔진 결과로 오해하지 않도록 표시합니다.
+5. `interfaces/dashboard.py`가 해시 및 대사를 통과한 저장 실행을 `dashboard/runs.html`에 제공합니다. `examples/offline/`은 합성 입력이며 로컬 연구 명령은 `research/replay.py`, `research/batch.py`, `research/run_review.py`를 거칩니다.
 
 ## 이관 원칙
 

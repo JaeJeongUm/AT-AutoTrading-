@@ -119,8 +119,11 @@ def _write_once(path: Path, content: str) -> Path:
             temporary.write(content)
             temporary.flush()
             os.fsync(temporary.fileno())
-        os.rename(temporary_path, path)
-        temporary_path = None
+        try:
+            os.link(temporary_path, path)
+        except FileExistsError:
+            if path.read_text(encoding="utf-8") != content:
+                raise JournalError(f"동시에 다른 내용의 보고서가 생성되었습니다: {path}")
     finally:
         if temporary_path and os.path.exists(temporary_path):
             os.unlink(temporary_path)

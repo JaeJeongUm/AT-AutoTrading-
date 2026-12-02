@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,15 @@ def save_checkpoint(path: str | Path, state: dict[str, Any]) -> None:
             temporary.write(payload)
             temporary.flush()
             os.fsync(temporary.fileno())
-        os.replace(temporary_path, destination)
+        # Windows에서 파일을 잠깐 열어 둔 읽기 프로세스가 있으면 원자 교체를 다시 시도합니다.
+        for attempt in range(6):
+            try:
+                os.replace(temporary_path, destination)
+                break
+            except PermissionError as error:
+                if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 5:
+                    raise
+                time.sleep(0.02 * 2 ** attempt)
     finally:
         if temporary_path and os.path.exists(temporary_path):
             os.unlink(temporary_path)
@@ -38,6 +47,6 @@ def save_checkpoint(path: str | Path, state: dict[str, Any]) -> None:
 def load_checkpoint(path: str | Path) -> dict[str, Any]:
     with Path(path).open("r", encoding="utf-8") as checkpoint_file:
         document = json.load(checkpoint_file)
-    if document.get("schema_version") != 1 or not isinstance(document.get("state"), dict):
+    if not isinstance(document, dict) or document.get("schema_version") != 1 or not isinstance(document.get("state"), dict):
         raise ValueError("체크포인트 스키마가 올바르지 않습니다.")
     return document

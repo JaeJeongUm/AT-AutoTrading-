@@ -7,7 +7,9 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
@@ -61,6 +63,27 @@ def _read_bars(path: Path) -> Iterator[MarketBar]:
                     raise DatasetRegistrationError(f"CSV {line_number}행을 검증할 수 없습니다: {error}") from error
     except UnicodeDecodeError as error:
         raise DatasetRegistrationError("CSV는 UTF-8 인코딩이어야 합니다.") from error
+
+
+def load_registered_bars(root: Path, dataset_id: str):
+    """라이선스가 확인된 등록 자료만 읽고 읽기 전후 원본 해시를 검사합니다."""
+    manifest = json.loads((root / "data/manifest.json").read_text(encoding="utf-8"))
+    entries = [row for row in manifest["datasets"] if row["dataset_id"] == dataset_id]
+    if len(entries) != 1 or entries[0]["status"] != "READY" or entries[0]["license_status"] != "CONFIRMED":
+        raise DatasetRegistrationError("사용 가능한 등록 데이터 묶음이 없습니다.")
+    entry = entries[0]
+    if entry.get("metadata", {}).get("partition") != "development":
+        raise DatasetRegistrationError("재생 전에 등록부에 개발 구간으로 지정된 CSV가 필요합니다.")
+    if any(row.get("sha256") == entry["sha256"] and row.get("metadata", {}).get("partition") in {"locked", "model_selection"}
+           for row in manifest["datasets"]):
+        raise DatasetRegistrationError("같은 자료가 잠금 또는 모델 선정 구간에 등록되어 있습니다.")
+    path = (root / entry["data_path"]).resolve()
+    if not path.is_relative_to((root / "data/raw").resolve()) or _sha256(path) != entry["sha256"]:
+        raise DatasetRegistrationError("등록 경로 또는 원본 해시가 일치하지 않습니다.")
+    bars = list(_read_bars(path))
+    if _sha256(path) != entry["sha256"]:
+        raise DatasetRegistrationError("실행 입력을 읽는 동안 원본이 변경되었습니다.")
+    return bars, entry["sha256"]
 
 
 def register_local_csv_dataset(
@@ -125,16 +148,6 @@ def register_local_csv_dataset(
     if digest_before != digest_after:
         raise DatasetRegistrationError("검증 도중 원본 파일이 변경되었습니다. 등록을 중단합니다.")
 
-    manifest_path = root / "data" / "manifest.json"
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {
-            "schema_version": 1, "status": "UNINITIALIZED", "datasets": []
-        }
-    except (OSError, json.JSONDecodeError) as error:
-        raise DatasetRegistrationError("기존 데이터 매니페스트를 읽을 수 없습니다.") from error
-    if not isinstance(manifest.get("datasets"), list):
-        raise DatasetRegistrationError("매니페스트의 datasets 항목이 목록이 아닙니다.")
-
     entry = {
         "dataset_id": dataset_id,
         "provider": provider.strip(),
@@ -156,6 +169,22 @@ def register_local_csv_dataset(
         except (TypeError, ValueError) as error:
             raise DatasetRegistrationError("데이터 메타데이터는 유한한 JSON 값이어야 합니다.") from error
         entry["metadata"] = dict(metadata)
+    # 여러 수집 프로세스가 같은 등록부를 읽고 서로의 추가 항목을 잃는 것을 방지합니다.
+    with closing(sqlite3.connect(root / "data/.manifest-lock.sqlite3", timeout=30)) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        return _publish_entry(root / "data/manifest.json", entry)
+
+
+def _publish_entry(manifest_path: Path, entry: dict[str, Any]) -> dict[str, Any]:
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {
+            "schema_version": 1, "status": "UNINITIALIZED", "datasets": []
+        }
+    except (OSError, ValueError) as error:
+        raise DatasetRegistrationError("기존 데이터 매니페스트를 읽을 수 없습니다.") from error
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("datasets"), list):
+        raise DatasetRegistrationError("매니페스트의 datasets 항목이 목록이 아닙니다.")
+    dataset_id = entry["dataset_id"]
     existing = next((item for item in manifest["datasets"] if item.get("dataset_id") == dataset_id), None)
     if existing is not None:
         if existing == entry:

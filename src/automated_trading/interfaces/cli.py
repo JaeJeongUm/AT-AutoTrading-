@@ -8,7 +8,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from ..data.alpaca_data import AlpacaDataError, download_alpaca_iex_dataset
+from ..data.alpaca_data import AlpacaDataError, download_alpaca_iex_dataset, probe_free_history
 from ..governance.credentials import (
     CredentialError,
     CredentialStore,
@@ -19,6 +19,11 @@ from ..governance.credentials import (
 from ..data.data_catalog import register_local_csv_dataset
 from ..governance.release import active_release_status
 from ..research.learning_store import LearningStore
+from ..research.replay import replay
+from ..research.batch import batch_replay
+from ..research.run_review import compare_runs, record_run
+from .dashboard import dashboard_server
+from ..backtest.runs import verify_backtest_run
 from ..governance.settings import load_project_settings
 
 
@@ -89,6 +94,24 @@ def main() -> None:
     commands = parser.add_subparsers(dest="명령", required=True)
     commands.add_parser("init", help="연구 저장소 준비")
     commands.add_parser("status", help="안전 상태 확인")
+    batch = commands.add_parser("batch-replay", help="사전 고정한 개발 후보·예산·체크포인트 재생")
+    batch.add_argument("plan", type=Path)
+    probe = commands.add_parser("probe-alpaca", help="과거 IEX·SIP 봉의 읽기 권한 확인")
+    for arg in ("symbol", "start", "end"):
+        probe.add_argument("--"+arg, required=True)
+    dash = commands.add_parser("dashboard", help="검증된 연구 결과를 로컬에서 열람")
+    dash.add_argument("--port", type=int, default=8000)
+    replay_parser = commands.add_parser("replay", help="합성 예제 또는 등록 CSV로 연구 실행")
+    replay_parser.add_argument("--scenario", type=Path, help="개발 구간 연구 시나리오 JSON")
+    replay_parser.add_argument("--dataset-id", help="라이선스와 해시가 확인된 등록 자료")
+    verify_parser = commands.add_parser("verify-run", help="저장된 연구 실행의 산출물 검증")
+    verify_parser.add_argument("directory", type=Path)
+    record = commands.add_parser("record-run", help="검증된 연구 실행을 별도 분석 원장과 일지에 기록")
+    record.add_argument("directory", type=Path)
+    compare = commands.add_parser("compare-runs", help="동일 조건의 연구 실행 비교·기술 제거 보고")
+    compare.add_argument("first", type=Path)
+    compare.add_argument("second", type=Path)
+    compare.add_argument("--removed-technology", help="선언한 단일 제거 기술 ID")
     credentials_parser = commands.add_parser(
         "credentials", help=f"자격 증명 설정 상태 확인 (값은 출력하지 않음)"
     )
@@ -104,6 +127,7 @@ def main() -> None:
     register_parser.add_argument("--license", required=True, dest="license_name", help="라이선스 또는 이용조건 이름")
     register_parser.add_argument("--license-status", choices={"CONFIRMED", "UNCONFIRMED"}, required=True, help="라이선스 확인 상태")
     register_parser.add_argument("--retrieved-at-utc", required=True, help="자료 수집 시각(시간대 포함 UTC)")
+    register_parser.add_argument("--partition", choices=["development","model_selection","locked"], help="사전에 구분한 자료의 용도")
     alpaca_parser = commands.add_parser("download-alpaca", help="Alpaca Basic/IEX 정규장 주식 봉을 무료로 수집")
     alpaca_parser.add_argument("--symbols", required=True, help="쉼표로 구분한 미국 주식 기호")
     alpaca_parser.add_argument("--timeframe", choices={"1Min", "5Min", "15Min", "30Min", "1Hour", "1Day"}, required=True, help="봉 주기")
@@ -120,6 +144,51 @@ def main() -> None:
     settings = load_project_settings(root)
     database_path = root / settings["runtime"]["learning_database"]
     budget = settings["research"]["research"]["candidate_budget"]
+    if args.명령 == "batch-replay":
+        try:
+            print(json.dumps(batch_replay(root, args.plan), ensure_ascii=False))
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            parser.error(str(error))
+        return
+    if args.명령 == "probe-alpaca":
+        try:
+            print(json.dumps(probe_free_history(root, args.symbol, args.start, args.end), ensure_ascii=False))
+        except (AlpacaDataError, ValueError) as error:
+            parser.error(str(error))
+        return
+    if args.명령 == "dashboard":
+        with dashboard_server(root, args.port) as server:
+            print(f"http://127.0.0.1:{server.server_port}/runs.html", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+        return
+    if args.명령 == "replay":
+        try:
+            artifact = replay(root, args.scenario, args.dataset_id)
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            parser.error(f"연구 실행 중단: {error}")
+        print(json.dumps({"run_id": artifact["run_id"], "directory": str(artifact["run_directory"])}, ensure_ascii=False))
+        return
+    if args.명령 == "verify-run":
+        report = verify_backtest_run(args.directory)
+        print(json.dumps(report, ensure_ascii=False))
+        if not report["valid"]:
+            sys.exit(1)
+        return
+    if args.명령 == "record-run":
+        try:
+            print(json.dumps(record_run(root, args.directory), ensure_ascii=False))
+        except (KeyError, TypeError, OSError, ValueError) as error:
+            parser.error(str(error))
+        return
+    if args.명령 == "compare-runs":
+        try:
+            print(json.dumps(compare_runs(root, args.first, args.second, args.removed_technology), ensure_ascii=False))
+        except (KeyError, TypeError, OSError, ValueError) as error:
+            parser.error(str(error))
+        return
     if args.명령 == "init":
         store = LearningStore(
             database_path,
@@ -141,6 +210,7 @@ def main() -> None:
             license_name=args.license_name,
             license_status=args.license_status,
             retrieved_at_utc=args.retrieved_at_utc,
+            metadata={"partition": args.partition} if args.partition else None,
         )
         print(json.dumps(entry, ensure_ascii=False, indent=2))
         return

@@ -107,7 +107,7 @@ def _request_page(
                     time.sleep(delay)
                     continue
             if error.code in {401, 403}:
-                raise AlpacaDataError("Alpaca 인증 또는 IEX 데이터 권한 오류입니다. 무료 Basic 계정과 로컬 API 키를 확인하세요.") from error
+                raise AlpacaDataError("Alpaca 인증 또는 요청한 자료의 접근 권한 오류입니다. 무료 계정과 로컬 키를 확인하세요.") from error
             if error.code == 429:
                 raise AlpacaDataError("Alpaca 요청 한도를 초과했습니다. 잠시 기다린 뒤 다시 실행하세요.") from error
             raise AlpacaDataError(f"Alpaca API 요청이 HTTP {error.code}로 실패했습니다.") from error
@@ -155,6 +155,31 @@ def _load_market_calendar(
             result[session_date] = (_timestamp(row["core_start"]), _timestamp(row["core_end"]))
     except (KeyError, TypeError, ValueError) as error:
         raise AlpacaDataError("Alpaca 거래소 달력의 정규장 시각이 올바르지 않습니다.") from error
+    return result
+
+
+def probe_free_history(root: Path, symbol: str, start: str, end: str):
+    """무료 계정으로 과거 IEX·SIP 읽기 권한을 각각 한 페이지씩 확인합니다."""
+    ticker, = _normalize_symbols([symbol])
+    begin, first = _api_bound(start, end=False)
+    finish, last = _api_bound(end, end=True)
+    if first > last or last > datetime.now(timezone.utc) - timedelta(minutes=15):
+        raise AlpacaDataError("15분보다 오래된 과거 구간을 시간순으로 지정하세요.")
+    store = CredentialStore(root)
+    key, secret = store.get("APCA_API_KEY_ID"), store.get("APCA_API_SECRET_KEY")
+    if not key or not secret:
+        raise AlpacaDataError("로컬 Alpaca 자격 증명이 필요합니다.")
+    result = {}
+    for feed in ("iex", "sip"):
+        try:
+            data = _request_page(API_URL, {"symbols":ticker, "timeframe":"1Min", "start":begin, "end":finish,
+                                         "limit":1, "adjustment":"raw", "feed":feed}, api_key=key, api_secret=secret, timeout=15)
+            bars = data.get("bars")
+            if not isinstance(bars, dict):
+                raise AlpacaDataError("과거 봉 응답 형식 오류")
+            result[feed] = "과거 봉 수신" if bars.get(ticker) else "빈 응답 · 자료 접근 미확정"
+        except AlpacaDataError as error:
+            result[feed] = str(error)
     return result
 
 
@@ -241,6 +266,7 @@ def download_alpaca_iex_dataset(
     )
     temporary_path: str | None = None
     registered = False
+    published = False
     row_count = 0
     try:
         with tempfile.NamedTemporaryFile(
@@ -318,8 +344,12 @@ def download_alpaca_iex_dataset(
             os.fsync(output.fileno())
         if row_count == 0:
             raise AlpacaDataError("요청한 기간과 정규장 조건에 맞는 IEX 봉이 없습니다.")
-        os.rename(temporary_path, destination)
-        temporary_path = None
+        # 동시 수집도 이미 발행된 원본 파일을 덮어쓰지 못하게 합니다.
+        try:
+            os.link(temporary_path, destination)
+        except FileExistsError as error:
+            raise AlpacaDataError("같은 데이터 ID의 원본이 이미 발행되었습니다.") from error
+        published = True
         entry = register_local_csv_dataset(
             root,
             destination,
@@ -350,5 +380,5 @@ def download_alpaca_iex_dataset(
     finally:
         if temporary_path and os.path.exists(temporary_path):
             os.unlink(temporary_path)
-        if not registered and temporary_path is None and destination.exists():
+        if published and not registered and destination.exists():
             destination.unlink()

@@ -11,6 +11,7 @@ checkpoints/
 logs/
 reports/generated/
 data/raw/
+data/.manifest-lock.sqlite3*
 data/curated/
 data/cache/
 graphify-out/

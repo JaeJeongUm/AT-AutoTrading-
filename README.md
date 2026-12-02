@@ -27,15 +27,20 @@ automated-trading init
 
 ## 대시보드
 
-이 프로젝트에서 가상 매매는 실시간 모의 주문이 아니라 과거 데이터를 재생하는 백테스트를 뜻합니다. 백테스트 엔진 결과 연결 전까지 대시보드에는 예시 자료만 표시합니다. 백테스트 표시 전환과 예시 포지션 정리는 브라우저 화면 안에서만 동작하며, 실제 `simulate_long_only` 실행이나 결과 저장을 하지 않습니다. 실제 매매는 비활성이고, 증권사 주문을 보낼 수 없습니다.
+모의투자는 과거 데이터 백테스트입니다. 저장된 연구 실행 화면은 엔진의 계산 결과를 읽습니다. 첫 화면의 예시 토글·전체 매도는 브라우저 메모리에서만 작동합니다.
 
-프로젝트 루트에서 로컬 정적 서버를 실행하고 `http://127.0.0.1:8000/`를 엽니다.
+프로젝트 루트에서 다음 순서로 합성 자료를 실행합니다. 저장된 실행은 `http://127.0.0.1:8000/runs.html`에서 선택합니다. 대시보드 서버는 루프백 주소에서 읽기 전용으로 동작합니다.
 
 ```powershell
-python -m http.server 8000 --bind 127.0.0.1 --directory dashboard
+$run = automated-trading replay | ConvertFrom-Json
+automated-trading verify-run $run.directory
+automated-trading record-run $run.directory
+automated-trading dashboard
 ```
 
 대시보드는 반응형 화면이며 백테스트 요약, 가상 현금·포지션, 손익·비용, 매매 이력, 전략 상태, 자산 추이를 보여줍니다. 데이터 공급원, 자격 증명 및 데이터 검증 상태는 상단의 백테스트 예시 표기와 [`docs/MARKET_DATA_PROVIDER.md`](docs/MARKET_DATA_PROVIDER.md)를 확인하세요.
+
+로컬 CSV 재생, 시나리오 필드, 후보 묶음 재개, 비교 방법 및 B1~B10의 검증 범위는 [오프라인 연구 실행](docs/OFFLINE_RESEARCH.md)에 정리했습니다.
 
 Alpaca 무료 플랜만 사용하며 유료 구독·데이터 업그레이드는 하지 않습니다. 현재 수집기는 IEX 피드를 사용합니다. 공식 FAQ에서 설명한 15분보다 오래된 과거 SIP 무료 조회는 API 접근을 확인한 뒤 검토합니다. 공급원·이용조건 선택과 한계는 [`docs/MARKET_DATA_PROVIDER.md`](docs/MARKET_DATA_PROVIDER.md)에 기록했습니다. 무료 IEX 피드는 미국 전체 시장을 대표하지 않으므로 전략 성과 검증용 전수 자료로 간주하지 않습니다.
 

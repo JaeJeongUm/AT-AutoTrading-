@@ -91,7 +91,7 @@ class LearningStore:
     def _canonical_json(value: Any) -> str:
         return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
-    def append_event(self, event: LearningEvent) -> str:
+    def append_event(self, event: LearningEvent, *, idempotent: bool = False) -> str:
         normalized = event.normalized()
         payload_json = self._canonical_json(normalized.payload)
         content = {
@@ -127,6 +127,11 @@ class LearningStore:
                 )
         except sqlite3.IntegrityError as error:
             if "learning_events.event_id" in str(error):
+                if idempotent:
+                    with self._connect() as connection:
+                        existing = connection.execute("SELECT content_sha256 FROM learning_events WHERE event_id=?", (normalized.event_id,)).fetchone()
+                    if existing and existing[0] == digest:
+                        return digest
                 raise DuplicateEventError(f"이미 존재하는 이벤트 ID입니다: {normalized.event_id}") from error
             raise
         return digest
@@ -202,3 +207,44 @@ class LearningStore:
         with self._connect() as connection:
             used = connection.execute("SELECT COUNT(*) FROM research_candidates").fetchone()[0]
         return {"limit": self.candidate_budget, "used": used, "remaining": max(0, self.candidate_budget - used)}
+
+    def reserve_candidate(self, candidate_id, hypothesis_sha256, metadata):
+        """같은 후보의 재시도는 허용하고, ID나 가설의 재사용 충돌은 거부합니다."""
+        if self.register_candidate(candidate_id, hypothesis_sha256, metadata):
+            return
+        with self._connect() as conn:
+            row = conn.execute("SELECT hypothesis_sha256 FROM research_candidates WHERE candidate_id=?", (candidate_id,)).fetchone()
+        if row is None or row[0] != hypothesis_sha256:
+            raise ValueError("후보 ID 또는 가설이 기존 원장과 충돌합니다.")
+
+    def record_decision(self, event_id, at, *, partition, payload):
+        if not payload.get("symbol") or payload.get("action") not in {"BUY", "SELL", "HOLD", "NO_TRADE"}:
+            raise ValueError("판단에는 종목과 유효한 행동이 필요합니다.")
+        if utc_timestamp(payload["source_available_at_utc"]) > utc_timestamp(at):
+            raise ValueError("판단 이후에 공개된 정보를 사용할 수 없습니다.")
+        return self.append_event(LearningEvent(event_id, "decision", at, at, partition, "RESEARCH", payload), idempotent=True)
+
+    def record_outcome(self, event_id, decision_id, at, *, payload):
+        with self._connect() as connection:
+            decision = connection.execute("SELECT * FROM learning_events WHERE event_id=? AND event_type='decision'", (decision_id,)).fetchone()
+        if decision is None or utc_timestamp(at) < decision["available_at_utc"]:
+            raise ValueError("결과 시각 이전의 원본 판단이 필요합니다.")
+        status = payload.get("label_status")
+        if status not in {"PENDING", "FINAL", "UNAVAILABLE"}:
+            raise ValueError("결과 라벨 상태를 확인하세요.")
+        return self.append_event(LearningEvent(event_id, "outcome", at, at, decision["data_partition"],
+                                              decision["source_mode"], {**payload, "decision_id": decision_id},
+                                              at if status == "FINAL" else None), idempotent=True)
+
+    def candidate_status(self, candidate_id, as_of_utc):
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT payload_json FROM learning_events WHERE event_type='candidate_evaluation' "
+                "AND json_extract(payload_json,'$.candidate_id')=? AND available_at_utc<=? "
+                "AND data_partition!='locked' ORDER BY available_at_utc DESC,event_id DESC LIMIT 1",
+                (candidate_id, utc_timestamp(as_of_utc))).fetchone()
+            if row:
+                return json.loads(row[0])["status"]
+            registered = connection.execute("SELECT 1 FROM research_candidates WHERE candidate_id=? AND registered_at_utc<=?",
+                                            (candidate_id, utc_timestamp(as_of_utc))).fetchone()
+            return "REGISTERED" if registered else None

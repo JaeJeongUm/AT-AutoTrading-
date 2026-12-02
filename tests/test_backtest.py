@@ -3,7 +3,9 @@
 import unittest
 from dataclasses import replace
 
-from automated_trading.backtest.engine import ExecutionConfig, StockSplit, TradeSignal, simulate_long_only
+from automated_trading.backtest.engine import CashMerger, ExecutionConfig, StockSplit, TradeSignal, simulate_long_only
+from automated_trading.backtest.audit import reconcile_result
+from automated_trading.governance.research_risk import ResearchRiskLimits
 from automated_trading.data.market_data import MarketBar
 
 
@@ -157,6 +159,41 @@ class 보유중분할검사(unittest.TestCase):
         self.assertEqual(result["open_positions"][0]["quantity"], 2)
         event, = result["stock_splits"]
         self.assertEqual((event["quantity_before"], event["quantity_after"], event["entry_cost_including_fee"]), (1, 2, 101))
+
+    def test_현금합병_대사와_소멸종목_시세_차단(self):
+        merger = CashMerger("AAPL",self.시각[-1],self.시각[0],110,"USD")
+        last = replace(self.봉[-1],symbol="MSFT")
+        result = simulate_long_only([*self.봉[:-1],last],[self.매수],self.설정,mergers=[merger])
+        reconcile_result(result)
+        self.assertEqual((result["ending_equity"],result["realized_net_pnl"]),(110,9))
+        with self.assertRaisesRegex(ValueError,"B6"):
+            simulate_long_only(self.봉,[self.매수],self.설정,mergers=[merger])
+
+    def test_동일발행사_중복진입과_오래된_신호_차단(self):
+        bars = [*self.봉, *(replace(b,symbol="OTHER") for b in self.봉)]
+        other = replace(self.매수,signal_id="다른주식종류",symbol="OTHER",priority=-1)
+        result = simulate_long_only(bars,[self.매수,other],self.설정,issuer_ids={"AAPL":"X","OTHER":"X"})
+        self.assertEqual([f["status"] for f in result["fills"]],["FILLED","SAME_ISSUER"])
+        stale = simulate_long_only(self.봉,[self.매수],replace(self.설정,max_signal_age_seconds=1))
+        self.assertEqual(stale["unfilled_signals"][0]["status"],"STALE_SIGNAL")
+
+    def test_진입전_갭과_보유중_갭_분리(self):
+        bars = [self.봉[0],bar(self.시각[1],100,100),bar(self.시각[2],110,112)]
+        held = simulate_long_only(bars,[self.매수],self.설정)
+        self.assertEqual(held["equity_curve"][-1]["overnight_pnl"],10)
+        self.assertEqual(held["equity_curve"][-1]["other_net_pnl"],2)
+        bought_later = simulate_long_only(bars,[replace(self.매수,decided_at_utc=self.시각[1])],
+                                          replace(self.설정, initial_cash=150))
+        self.assertEqual(bought_later["equity_curve"][-1]["overnight_pnl"],0)
+
+    def test_명시한_연구_한도는_신규매수에만_적용(self):
+        limits = ResearchRiskLimits(1, .2, .1)
+        self.assertEqual(limits.block_buy({}, 79, 100, 90), "RISK_DRAWDOWN")
+        self.assertEqual(limits.block_buy({}, 89, 100, 100), "RISK_SESSION_LOSS")
+        bars = [*self.봉, *(replace(b,symbol="OTHER") for b in self.봉)]
+        other = replace(self.매수,signal_id="두번째",symbol="OTHER",priority=-1)
+        result = simulate_long_only(bars,[self.매수,other,self.매도],self.설정,risk_limits=limits)
+        self.assertEqual([f["status"] for f in result["fills"]],["FILLED","RISK_POSITION_COUNT","FILLED"])
 
     def test_분할_시각_매도에_수수료와_기존_취득원가를_반영한다(self):
         result = simulate_long_only(self.봉, [self.매수, self.매도], self.설정, splits=[self.분할])

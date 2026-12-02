@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from .engine import ExecutionConfig
+from .audit import reconcile_result
 
 
 def _canonical_json(value: Any) -> str:
@@ -94,10 +95,11 @@ def write_backtest_run(
         ])
         _write_csv(temporary_root / "fills.csv", fills, [
             "signal_id", "symbol", "status", "side", "quantity", "price", "commission",
+            "timestamp_utc", "remaining_quantity", "slippage_cost",
         ])
         _write_csv(temporary_root / "equity_curve.csv", equity, [
             "timestamp_utc", "settled_cash", "unsettled_sale_proceeds", "market_value",
-            "equity", "peak_equity", "drawdown", "stale_mark_symbols",
+            "dividend_receivable", "equity", "peak_equity", "drawdown", "stale_mark_symbols", "overnight_pnl", "other_net_pnl",
         ])
 
         summary = (
@@ -178,6 +180,35 @@ def verify_backtest_run(run_directory: str | Path) -> dict[str, Any]:
                 errors.append(f"산출물 해시 불일치: {relative_name}")
         if errors:
             return {"valid": False, "status": "INVALID", "run_id": manifest.get("run_id"), "errors": errors}
+        result = json.loads((root / "result.json").read_bytes())
+        if "scenario_sha256" in result:
+            reconcile_result(result)
+            if ExecutionConfig(**manifest["execution_config"]) != ExecutionConfig(**result["scenario"]["execution"]):
+                raise ValueError("B8: 실행 설정과 결과 설정이 다릅니다.")
+            for filename, key in (("trade_history.csv","trades"), ("fills.csv","fills"), ("equity_curve.csv","equity_curve")):
+                with (root / filename).open(encoding="utf-8", newline="") as stream:
+                    csv_rows = csv.DictReader(stream)
+                    required = {"trades":"realized_net_pnl", "fills":"signal_id", "equity_curve":"equity"}
+                    if required[key] not in (csv_rows.fieldnames or []):
+                        raise ValueError(f"B8: {filename}의 필수 열이 누락되었습니다.")
+                    expected = [{col: str(row[col]) if row.get(col) is not None else "" for col in csv_rows.fieldnames}
+                                for row in result[key]]
+                    if list(csv_rows) != expected:
+                        raise ValueError(f"B8: {filename}와 결과가 다릅니다.")
         return {"valid": True, "status": manifest.get("status"), "run_id": manifest["run_id"], "verified_files": len(manifest.get("output_sha256", {}))}
-    except (OSError, UnicodeError, IndexError, json.JSONDecodeError, KeyError) as error:
+    except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError) as error:
         return {"valid": False, "status": "INVALID", "reason": f"매니페스트 검증 실패: {error}"}
+
+
+def verified_documents(folder: Path):
+    """호출자가 실제 소비하는 결과까지 검증 시점의 해시와 비교합니다."""
+    manifest_bytes = (folder / "run_manifest.json").read_bytes()
+    report = verify_backtest_run(folder)
+    if not report["valid"] or (folder / "run_manifest.json").read_bytes() != manifest_bytes:
+        raise ValueError("실행 산출물 무결성 검증 실패")
+    manifest = json.loads(manifest_bytes)
+    raw = (folder / "result.json").read_bytes()
+    if _sha256_bytes(raw) != manifest["output_sha256"]["result.json"]:
+        raise ValueError("검증 후 실행 결과가 변경되었습니다.")
+    result = json.loads(raw)
+    return manifest, result

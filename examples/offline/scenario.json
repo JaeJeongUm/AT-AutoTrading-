@@ -1,0 +1,73 @@
+{
+  "candidate_id": "합성-회계검사",
+  "partition": "development",
+  "execution": {
+    "initial_cash": 101,
+    "currency": "USD",
+    "commission_per_side_rate": 0.01,
+    "slippage_per_side_rate": 0,
+    "position_weight": 1
+  },
+  "sessions": [
+    {
+      "open": "2025-01-02T14:30:00Z",
+      "close": "2025-01-02T21:00:00Z"
+    },
+    {
+      "open": "2025-01-03T14:30:00Z",
+      "close": "2025-01-03T21:00:00Z"
+    },
+    {
+      "open": "2025-01-06T14:30:00Z",
+      "close": "2025-01-06T21:00:00Z"
+    }
+  ],
+  "memberships": [
+    {
+      "symbol": "TEST",
+      "issuer_id": "합성기업",
+      "start": "2025-01-02T00:00:00Z",
+      "end": null,
+      "available_at_utc": "2025-01-01T00:00:00Z"
+    }
+  ],
+  "signals": [
+    {
+      "signal_id": "합성진입",
+      "symbol": "TEST",
+      "decided_at_utc": "2025-01-02T20:58:30Z",
+      "source_available_at_utc": "2025-01-02T20:58:00Z",
+      "action": "BUY"
+    },
+    {
+      "signal_id": "합성청산",
+      "symbol": "TEST",
+      "decided_at_utc": "2025-01-03T14:30:30Z",
+      "source_available_at_utc": "2025-01-02T21:00:00Z",
+      "action": "SELL"
+    }
+  ],
+  "splits": [
+    {
+      "symbol": "TEST",
+      "effective_at_utc": "2025-01-03T14:29:00Z",
+      "available_at_utc": "2025-01-02T19:00:00Z",
+      "new_shares": 2,
+      "old_shares": 1
+    }
+  ],
+  "dividends": [
+    {
+      "event_id": "합성배당",
+      "symbol": "TEST",
+      "available_at_utc": "2025-01-02T19:00:00Z",
+      "ex_at_utc": "2025-01-03T14:30:00Z",
+      "pay_at_utc": "2025-01-06T14:30:00Z",
+      "currency": "USD",
+      "net_per_share": 1
+    }
+  ],
+  "settlements": {
+    "2025-01-03T14:31:00Z": "2025-01-06T14:30:00Z"
+  }
+}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>연구 실행 기록 | AutomatedTrading</title>
+  <link rel="stylesheet" href="./styles.css"><link rel="stylesheet" href="./runs.css">
+</head>
+<body><main class="run-page">
+  <a href="./index.html">← 예시 대시보드</a>
+  <h1>연구 실행 기록</h1>
+  <label for="run">저장된 실행</label> <select id="run"></select>
+  <p id="status" role="status"></p>
+  <article id="report" hidden>
+    <h2 id="candidate"></h2>
+    <p id="source"></p>
+    <dl id="metrics"></dl>
+    <section><h2>자산 추이</h2><svg id="chart" viewBox="0 0 600 100" role="img" aria-label="시간순 평가액 추이"></svg></section>
+    <section><h2>보유 종목</h2><div id="positions"></div></section>
+    <section><h2>체결 내역</h2><div id="fills"></div></section>
+    <section><h2>청산 손익</h2><div id="trades"></div></section>
+    <section><h2>기업행동</h2><div id="actions"></div></section>
+    <section><h2>청산 손익 기여도</h2><div id="contributions"></div></section>
+    <section><h2>분석 범위</h2><p id="coverage"></p></section>
+  </article>
+</main><script type="module" src="./runs.js"></script></body></html>
